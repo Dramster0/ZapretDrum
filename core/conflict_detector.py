@@ -24,9 +24,10 @@ from pathlib import Path
 
 import psutil
 
-from core.paths import ZAPRET_DIR, TG_DIR
+from core.paths import ZAPRET_DIR, ZAPRET_ENGINE_NAMES, TG_DIR
 
 IS_WINDOWS = sys.platform == "win32"
+_ENGINE_NAMES = frozenset(name.lower() for name in ZAPRET_ENGINE_NAMES)
 
 # WinDivert is shared by other applications: never treat it as a foreign
 # installation that can be removed merely because the driver exists.
@@ -89,7 +90,7 @@ def _find_processes() -> list[FoundProcess]:
     for proc in psutil.process_iter(["pid", "name", "exe"]):
         try:
             name = (proc.info.get("name") or "").lower()
-            if name != "winws.exe":
+            if name not in _ENGINE_NAMES:
                 continue
             exe = proc.info.get("exe") or ""
             if exe and not _is_foreign(Path(exe)):
@@ -154,11 +155,11 @@ def _find_services() -> list[FoundService]:
 def _looks_like_zapret_folder(folder: Path) -> bool:
     if not folder.is_dir():
         return False
-    if (folder / "winws.exe").exists():
+    if any((folder / name).is_file() for name in _ENGINE_NAMES):
         return True
     try:
         for child in folder.iterdir():
-            if child.is_dir() and (child / "winws.exe").exists():
+            if child.is_dir() and any((child / name).is_file() for name in _ENGINE_NAMES):
                 return True
     except OSError:
         pass
@@ -214,10 +215,10 @@ def detect() -> ConflictReport:
     return ConflictReport(processes=processes, services=services, folders=folders)
 
 
-def _stop_reported_process(proc: FoundProcess, prefix: str) -> None:
+def _stop_reported_process(proc: FoundProcess) -> None:
     """Recheck the executable before terminating a PID from an older report."""
     process = psutil.Process(proc.pid)
-    if proc.exe_path == "?" or not process.name().lower().startswith(prefix):
+    if proc.exe_path == "?" or Path(proc.exe_path).name.lower() not in _ENGINE_NAMES:
         raise ValueError("Не удалось подтвердить принадлежность процесса; пропущен.")
     if Path(process.exe()).resolve() != Path(proc.exe_path).resolve():
         raise ValueError("Процесс изменился после проверки; пропущен.")
@@ -244,8 +245,8 @@ def resolve(report: ConflictReport) -> list[str]:
 
     for proc in report.processes:
         try:
-            _stop_reported_process(proc, "winws.exe")
-            log.append(f"Процесс winws.exe (PID {proc.pid}) остановлен.")
+            _stop_reported_process(proc)
+            log.append(f"Процесс {Path(proc.exe_path).name} (PID {proc.pid}) остановлен.")
         except (psutil.Error, OSError, ValueError) as exc:
             log.append(f"Не удалось остановить процесс PID {proc.pid}: {exc}")
 
@@ -255,7 +256,7 @@ def resolve(report: ConflictReport) -> list[str]:
             if svc.name != "zapret" or not current_path or current_path != svc.binary_path:
                 raise ValueError("Принадлежность службы не подтверждена; пропущена.")
             exe = _parse_exe_from_image_path(current_path)
-            if exe is None or exe.name.lower() != "winws.exe" or not _is_foreign(exe):
+            if exe is None or exe.name.lower() not in _ENGINE_NAMES or not _is_foreign(exe):
                 raise ValueError("Служба не является сторонним zapret; пропущена.")
             subprocess.run(
                 ["net", "stop", svc.name],

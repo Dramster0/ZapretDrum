@@ -1,11 +1,11 @@
 """
 Запуск и остановка стратегий zapret.
 
-Каждый bat-файл стратегии сам запускает bin\\winws.exe (через `start /min`),
+Каждый bat-файл стратегии сам запускает движок из папки bin (через `start /min`),
 поэтому нам достаточно:
   - для запуска: выполнить .bat файл (он вернёт управление почти сразу,
-    а winws.exe останется работать в фоне свёрнутым);
-  - для остановки: завершить winws.exe из папки нашей установки.
+    а движок останется работать в фоне);
+  - для остановки: завершить движок из папки нашей установки.
 
 Модуль работает только на Windows; на других ОС вызовы - no-op с понятной
 ошибкой, чтобы GUI можно было хотя бы открыть и посмотреть на Linux/mac
@@ -21,10 +21,10 @@ from pathlib import Path
 import psutil
 
 from core.strategies import Strategy
-from core.paths import ZAPRET_DIR
+from core.paths import ZAPRET_DIR, ZAPRET_ENGINE_NAMES
 from core.diagnostic_log import logger
 
-WINWS_PROCESS_NAME = "winws.exe"
+WINWS_PROCESS_NAMES = frozenset(name.lower() for name in ZAPRET_ENGINE_NAMES)
 
 IS_WINDOWS = sys.platform == "win32"
 _launched_strategy: str | None = None
@@ -36,10 +36,11 @@ def inspect_processes() -> dict:
     foreign = 0
     unknown = 0
     for proc in psutil.process_iter(["name"]):
-        if (proc.info.get("name") or "").lower() != WINWS_PROCESS_NAME:
+        if (proc.info.get("name") or "").lower() not in WINWS_PROCESS_NAMES:
             continue
         try:
-            if Path(proc.exe()).resolve() == (ZAPRET_DIR / "bin/winws.exe").resolve():
+            executable = Path(proc.exe()).resolve()
+            if executable.parent == (ZAPRET_DIR / "bin").resolve() and executable.name.lower() in WINWS_PROCESS_NAMES:
                 own[proc.pid] = proc.create_time()
             else:
                 foreign += 1
@@ -59,14 +60,16 @@ def _require_windows() -> None:
     if not IS_WINDOWS:
         raise ProcessManagerError(
             "Управление zapret доступно только на Windows "
-            "(winws.exe и драйвер WinDivert - компоненты Windows)."
+            "(движок zapret и драйвер WinDivert - компоненты Windows)."
         )
 
 
 def _is_own_process(proc) -> bool:
     try:
-        return ((proc.info.get("name") or "").lower() == WINWS_PROCESS_NAME
-                and Path(proc.exe()).resolve() == (ZAPRET_DIR / "bin" / "winws.exe").resolve())
+        executable = Path(proc.exe()).resolve()
+        return ((proc.info.get("name") or "").lower() in WINWS_PROCESS_NAMES
+                and executable.name.lower() in WINWS_PROCESS_NAMES
+                and executable.parent == (ZAPRET_DIR / "bin").resolve())
     except (psutil.Error, OSError):
         return False
 
@@ -93,7 +96,7 @@ def running_pids() -> list[int]:
 
 
 def stop_all(timeout: float = 5.0) -> None:
-    """Останавливает только winws.exe из нашей папки установки."""
+    """Останавливает только движок из нашей папки установки."""
     _require_windows()
     global _launched_strategy, _launched_processes
 
@@ -121,7 +124,7 @@ def stop_all(timeout: float = 5.0) -> None:
 
     _, remaining = psutil.wait_procs(alive, timeout=timeout)
     if remaining:
-        raise ProcessManagerError("Не удалось остановить свою копию winws.exe. Проверьте права администратора.")
+        raise ProcessManagerError("Не удалось остановить свой процесс zapret. Проверьте права администратора.")
     _launched_strategy, _launched_processes = None, {}
     logger.info("Собственные процессы winws остановлены")
 
@@ -129,7 +132,7 @@ def stop_all(timeout: float = 5.0) -> None:
 def start_strategy(strategy: Strategy, wait_seconds: float = 2.5) -> None:
     """
     Запускает .bat стратегии. Предварительно останавливает уже запущенный
-    winws.exe, чтобы стратегии не накладывались друг на друга.
+    движок, чтобы стратегии не накладывались друг на друга.
     """
     _require_windows()
     global _launched_strategy, _launched_processes
@@ -155,6 +158,6 @@ def start_strategy(strategy: Strategy, wait_seconds: float = 2.5) -> None:
         time.sleep(0.1)
         observed = inspect_processes()
     if not observed["own"]:
-        raise ProcessManagerError("Стратегия запущена, но работающий winws.exe не найден. Откройте диагностику и проверьте конфликты.")
+        raise ProcessManagerError("Стратегия запущена, но работающий движок zapret не найден. Откройте диагностику и проверьте конфликты.")
     _launched_strategy, _launched_processes = strategy.file_name, observed["own"]
     logger.info("Запущена стратегия %s, подтверждено процессов: %s", strategy.file_name, len(observed["own"]))

@@ -34,6 +34,9 @@ from core.paths import (
     USER_LIST_NAMES,
     GITHUB_API_LATEST_RELEASE,
     GITHUB_API_ALL_RELEASES,
+    ZAPRET_ENGINE_NAMES,
+    has_zapret_engine,
+    zapret_engine_path,
     ensure_dirs,
 )
 
@@ -126,11 +129,11 @@ _LOCKING_SERVICES = ("zapret", "WinDivert", "WinDivert14")
 
 
 def _winws_path() -> Path:
-    return ZAPRET_DIR / "bin" / "winws.exe"
+    return zapret_engine_path() or (ZAPRET_DIR / "bin" / ZAPRET_ENGINE_NAMES[0])
 
 
 def is_installed() -> bool:
-    if _winws_path().exists():
+    if has_zapret_engine():
         return True
     # Самовосстановление: если из-за прошлых сбоев новая версия оказалась
     # вложена в подпапку (ZAPRET_DIR/zapret-discord-youtube-x.y.z/...),
@@ -232,9 +235,9 @@ def repair_install_layout() -> bool:
         return False
     try:
         for child in list(ZAPRET_DIR.iterdir()):
-            if child.is_dir() and (child / "bin" / "winws.exe").exists():
+            if child.is_dir() and has_zapret_engine(child):
                 _merge_move(child, ZAPRET_DIR, [])
-                return _winws_path().exists()
+                return has_zapret_engine()
     except OSError:
         return False
     return False
@@ -277,23 +280,20 @@ def _download_file(url: str, dest: Path, progress_cb: ProgressCB) -> None:
 
 def _find_extracted_root(extract_dir: Path) -> Path:
     """
-    Возвращает папку, в которой реально лежит bin/winws.exe: корень архива,
-    либо его вложенная папка (на глубину до 2 уровней).
+    Возвращает папку zapret с bin/winws.exe или bin/winws2.exe и service.bat.
+    Учитывает корень архива и вложенные папки разной глубины.
     """
     candidates = [extract_dir]
     try:
-        level1 = [p for p in extract_dir.iterdir() if p.is_dir()]
-        candidates += level1
-        for d in level1:
-            candidates += [p for p in d.iterdir() if p.is_dir()]
+        candidates.extend(p for p in extract_dir.rglob("*") if p.is_dir())
     except OSError:
         pass
     for c in candidates:
-        if (c / "bin" / "winws.exe").exists():
+        if has_zapret_engine(c) and (c / "service.bat").is_file():
             return c
-    for c in candidates:
-        if (c / "bin").exists():
-            return c
+    partial_roots = [c for c in candidates if has_zapret_engine(c) or (c / "service.bat").is_file()]
+    if partial_roots:
+        return max(partial_roots, key=lambda c: int(has_zapret_engine(c)) + int((c / "service.bat").is_file()))
     return extract_dir
 
 
@@ -380,8 +380,14 @@ def install_or_update(progress_cb: ProgressCB = None, release: ReleaseInfo | Non
         raise InstallerError("Скачанный архив повреждён, попробуйте ещё раз.") from exc
 
     src_root = _find_extracted_root(extract_dir)
-    if not (src_root / "bin" / "winws.exe").is_file() or not (src_root / "service.bat").is_file():
-        raise InstallerError("В архиве нет обязательных файлов zapret. Старая установка сохранена.")
+    if not has_zapret_engine(src_root) or not (src_root / "service.bat").is_file():
+        missing = []
+        if not has_zapret_engine(src_root):
+            missing.append("bin/winws.exe или bin/winws2.exe")
+        if not (src_root / "service.bat").is_file():
+            missing.append("service.bat")
+        raise InstallerError("В архиве не найдены обязательные файлы: " + ", ".join(missing)
+                             + ". Старая установка сохранена.")
     for relative in USER_LIST_NAMES:
         source = ZAPRET_DIR / relative
         if source.is_file():
@@ -395,7 +401,7 @@ def install_or_update(progress_cb: ProgressCB = None, release: ReleaseInfo | Non
 def _apply_prepared_install(src_root: Path, job_dir: Path, release: ReleaseInfo,
                             progress_cb: ProgressCB = None, restored_state: dict | None = None) -> ReleaseInfo:
     """Shared replacement path for downloads and verified offline snapshots."""
-    if not (src_root / "bin/winws.exe").is_file() or not (src_root / "service.bat").is_file():
+    if not has_zapret_engine(src_root) or not (src_root / "service.bat").is_file():
         raise InstallerError("Подготовленная установка неполна. Текущие файлы сохранены.")
 
     # Освобождаем файлы: останавливаем winws.exe, службу zapret и драйвер

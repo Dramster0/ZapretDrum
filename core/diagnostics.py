@@ -6,7 +6,7 @@ import requests
 
 from core import diagnostic_log, process_manager, service_manager, recovery
 from core.app_version import get_app_version
-from core.paths import ZAPRET_DIR, TG_EXE_PATH, APPUPDATE_API_LATEST_RELEASE, DOWNLOAD_TMP_DIR
+from core.paths import ZAPRET_DIR, TG_EXE_PATH, APPUPDATE_API_LATEST_RELEASE, DOWNLOAD_TMP_DIR, zapret_engine_path
 from core.state import load_state, STATE_BACKUP, recovery_notice
 
 
@@ -19,7 +19,7 @@ def build_report(check_network: bool = False) -> str:
     lines = ["Диагностика ZapretDrum", "Дата: " + datetime.now().astimezone().isoformat(timespec="seconds"),
              "Версия приложения: " + get_app_version(), "Система: " + platform.system() + " " + platform.release(), "",
              "Компоненты:",
-             "winws.exe: " + ("на месте" if (ZAPRET_DIR / "bin/winws.exe").is_file() else "отсутствует"),
+             "Движок zapret: " + (zapret_engine_path().name if zapret_engine_path() else "отсутствует"),
              "service.bat: " + ("на месте" if (ZAPRET_DIR / "service.bat").is_file() else "отсутствует"),
              "Версия zapret по настройкам: " + (state.installed_version or "неизвестна"),
              "tg-ws-proxy: " + ("установлен" if TG_EXE_PATH.is_file() else "не установлен"),

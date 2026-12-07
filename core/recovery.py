@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from core.paths import APP_DATA_DIR, ZAPRET_DIR, DOWNLOAD_TMP_DIR
+from core.paths import APP_DATA_DIR, ZAPRET_DIR, DOWNLOAD_TMP_DIR, has_zapret_engine
 from core.state import load_state
 from core.storage import atomic_write
 from core.diagnostic_log import logger
@@ -58,7 +58,7 @@ def available_backups() -> list[Backup]:
             metadata = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
             if (isinstance(metadata, dict) and metadata.get("schema") == 1 and isinstance(metadata.get("state"), dict)
                     and isinstance(metadata.get("files"), dict)
-                    and (folder / "files/bin/winws.exe").is_file()
+                    and has_zapret_engine(folder / "files")
                     and (folder / "files/service.bat").is_file()):
                 found.append(Backup(folder, str(metadata["state"].get("installed_version") or "неизвестна"), str(metadata["created_at"])))
         except (OSError, ValueError, KeyError, TypeError):
@@ -72,7 +72,7 @@ def latest_backup() -> Backup | None:
 
 
 def capture_backup() -> Backup | None:
-    if not (ZAPRET_DIR / "bin/winws.exe").is_file() or not (ZAPRET_DIR / "service.bat").is_file():
+    if not has_zapret_engine() or not (ZAPRET_DIR / "service.bat").is_file():
         return None
     _plain_tree(ZAPRET_DIR)
     RECOVERY_DIR.mkdir(parents=True, exist_ok=True)

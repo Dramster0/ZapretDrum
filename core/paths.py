@@ -84,6 +84,23 @@ BACKUP_DIR = APP_DATA_DIR / "user_lists_backup"  # бэкап пользоват
 STATE_FILE = APP_DATA_DIR / "state.json"
 LOG_FILE = APP_DATA_DIR / "zapret_gui.log"
 
+# Flowseal renamed the zapret2 engine in release 2.0.0. Keep support for
+# existing installations and recognize the new executable as well.
+ZAPRET_ENGINE_NAMES = ("winws.exe", "winws2.exe")
+
+
+def zapret_engine_path(root: Path = ZAPRET_DIR) -> Path | None:
+    """Return the engine executable present in a zapret installation root."""
+    for name in ZAPRET_ENGINE_NAMES:
+        candidate = root / "bin" / name
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def has_zapret_engine(root: Path = ZAPRET_DIR) -> bool:
+    return zapret_engine_path(root) is not None
+
 TG_DIR = APP_DATA_DIR / "tg-ws-proxy"          # сюда кладём exe и его portable-данные
 TG_EXE_PATH = TG_DIR / TG_EXE_NAME
 
