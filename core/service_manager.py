@@ -50,7 +50,6 @@ def service_belongs_to_install(name: str) -> bool:
         return False
 
 _MARK_MENU = ("Enter choice", "Select option")  # текст меню менялся между версиями service.bat
-_MARK_FILE_INDEX = ("Input file index", "Input option")  # тоже менялся
 _MARK_PAUSE = "Press any key"
 
 LogCB = Optional[Callable[[str], None]]
@@ -105,6 +104,16 @@ class _InteractiveBatch:
                 return True
             time.sleep(0.05)
         return False
+
+    def wait_for_file_index(self, file_name: str, timeout: float = 15.0) -> int | None:
+        """Wait until service.bat prints the requested strategy in its file list."""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            index = _find_file_index(self.text(), file_name)
+            if index is not None:
+                return index
+            time.sleep(0.05)
+        return None
 
     def send(self, line: str) -> None:
         try:
@@ -173,13 +182,10 @@ def install_as_service(strategy: Strategy, log_cb: LogCB = None) -> tuple[bool, 
 
         log("Выбираю \"Install Service\"...")
         batch.send("1")
-        if not batch.wait_for(_MARK_FILE_INDEX, timeout=15):
-            return False, batch.text() + "\n\n[Не дождались списка стратегий]"
-
-        index = _find_file_index(batch.text(), strategy.file_name)
+        index = batch.wait_for_file_index(strategy.file_name, timeout=20)
         if index is None:
             batch.send("")  # пустой ввод -> service.bat сам завершится
-            return False, batch.text() + f'\n\n[Не нашёл "{strategy.file_name}" в списке service.bat]'
+            return False, batch.text() + f'\n\n[Не дождались стратегии "{strategy.file_name}" в списке service.bat]'
 
         log(f"Устанавливаю службу для {strategy.name}...")
         batch.send(str(index))
